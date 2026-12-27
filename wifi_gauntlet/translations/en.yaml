@@ -1,0 +1,18 @@
+configuration:
+  portal_title: {name: Portal title, description: The big heading guests see.}
+  guest_ssid: {name: Guest WiFi name, description: Exactly as it is in UniFi. Used for the QR poster.}
+  unifi_url: {name: UniFi address, description: "Your gateway's address, for example https://192.168.1.1"}
+  unifi_api_key: {name: UniFi API key, description: "Create it in UniFi Network > Integrations."}
+  unifi_site: {name: UniFi site, description: Leave as default unless you run several sites.}
+  unifi_verify_tls: {name: Check UniFi's certificate, description: Leave off unless your gateway has a trusted certificate.}
+  house_questions: {name: House questions, description: "Things only someone inside can answer. Separate accepted answers with commas. Capitals and punctuation don't matter."}
+  rotating_code: {name: Rotating house code, description: "Asks for a six-digit code shown by sensor.wifi_gauntlet_code. Put it on a screen indoors."}
+  rotating_code_minutes: {name: Minutes between codes}
+  dialup_minutes: {name: Dial-up reward (minutes)}
+  broadband_minutes: {name: Broadband reward (minutes), description: The skip phrase gives this much time too.}
+  fibre_minutes: {name: Fibre reward (minutes)}
+  speed_limit_mbps: {name: Speed limit per guest (Mbps), description: 0 means no limit.}
+  lockout_seconds: {name: Lockout after three mistakes (seconds), description: "Doubles each time, up to 10 minutes."}
+  skip_phrase: {name: Skip phrase, description: "Optional. Lets someone in without playing. At least 8 characters."}
+network:
+  80/tcp: Guest portal. UniFi needs this to be 80.

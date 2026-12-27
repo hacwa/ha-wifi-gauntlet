@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WiFi Gauntlet</title>
+<style>
+:root{--bg:#eef3f0;--card:#fff;--ink:#12302f;--soft:#4d6a66;--line:#cfdcd6;--go:#0f5c57;--go-ink:#fff;--bad:#a83216;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#0f2222;--card:#173231;--ink:#eaf3ec;--soft:#a5c1b8;--line:#2d504d;--go:#ffb52e;--go-ink:#2b1b00;--bad:#ff9a80}}
+*{box-sizing:border-box;margin:0} body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:auto;padding:24px 18px 48px;display:flex;flex-direction:column;gap:20px}
+h1{font-size:28px;line-height:1.15} h2{font-size:18px;margin-bottom:8px} .soft{color:var(--soft)}
+section{background:var(--card);border-radius:14px;padding:18px}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+a.btn,button{font:inherit;font-weight:600;min-height:44px;padding:9px 16px;border-radius:10px;border:1.5px solid var(--line);background:none;color:inherit;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center}
+a.first{background:var(--go);border-color:var(--go);color:var(--go-ink)}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+ul{list-style:none;padding:0} li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)} li:first-child{border-top:0}
+li span:first-child{min-width:0;overflow-wrap:anywhere} li small{display:block;color:var(--soft);font-size:14px}
+.bad{color:var(--bad);font-weight:600} .code{font-size:40px;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums;line-height:1.2}
+</style>
+</head>
+<body><main>
+<div><h1 id="title">WiFi Gauntlet</h1><p id="state" class="soft" role="status">Checking…</p></div>
+<div class="actions"><a class="btn first" href="play">Play it yourself</a><a class="btn" href="poster">Print the QR poster</a></div>
+<section id="codebox" hidden><h2>House code</h2><p class="code" id="code"></p><p class="soft" id="codeleft"></p></section>
+<section><h2>Setup</h2><ul id="checks"></ul></section>
+<section><h2>Online now</h2><ul id="guests"></ul></section>
+<section><h2>Recent wins</h2><ul id="wins"></ul></section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const names = {dialup: "Dial-up", broadband: "Broadband", fibre: "Fibre"};
+const mmss = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+function row(title, sub, end, bad) {
+  const li = document.createElement("li"), a = document.createElement("span");
+  a.textContent = title;
+  if (sub) { const s = document.createElement("small"); s.textContent = sub; a.append(s); }
+  li.append(a);
+  if (end) { if (typeof end === "string") { const b = document.createElement("span"); b.textContent = end; if (bad) b.className = "bad"; end = b; } li.append(end); }
+  return li;
+}
+const fill = (id, rows, empty) => $(id).replaceChildren(...(rows.length ? rows : [row(empty)]));
+async function load() {
+  let s;
+  try { const r = await fetch("api/status"); if (!r.ok) throw 0; s = await r.json(); }
+  catch { $("state").textContent = "Can't reach the app. It may be restarting."; $("state").className = "bad"; return; }
+  $("title").textContent = s.title;
+  const good = s.unifi && s.ready;
+  $("state").className = good ? "soft" : "bad";
+  $("state").textContent = good ? `The gate is working. ${s.playing} playing, ${s.waiting} connected without internet.` : "The gate is shut until setup is finished.";
+  $("codebox").hidden = !s.codeOn;
+  if (s.codeOn) { $("code").textContent = s.code.slice(0, 3) + " " + s.code.slice(3); $("codeleft").textContent = "Changes in " + mmss(s.codeLeft); }
+  fill("checks", [
+    row("UniFi connection", s.unifi ? "" : s.error, s.unifi ? "Working" : "Not working", !s.unifi),
+    row("Proof they're in the house", s.ready ? "" : "Add at least one house question, or turn on the rotating code.",
+      s.ready ? [s.questions && s.questions + (s.questions === 1 ? " question" : " questions"), s.codeOn && "rotating code"].filter(Boolean).join(" + ") : "Missing", !s.ready),
+    row("Guest WiFi name", s.ssid ? "" : "Needed for the QR poster.", s.ssid || "Missing", !s.ssid)]);
+  if (s.unifi) fill("guests", s.guests.map(g => {
+    const b = document.createElement("button"); b.textContent = "End session";
+    b.onclick = async () => { b.disabled = true; b.textContent = "Ending…";
+      const r = await fetch("api/kick", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: g.id})}).catch(() => null);
+      if (r && r.ok) load(); else { b.disabled = false; b.textContent = "Didn't work, try again"; } };
+    return row(g.name, g.ip, b);
+  }), "Nobody has earned it yet."); else fill("guests", [], "Can't tell while UniFi isn't connected.");
+  fill("wins", s.wins.map(w => row(w.skip ? "Used the skip phrase" : (w.initials || "Unsigned") + ", " + names[w.level],
+    new Date(w.at * 1000).toLocaleString([], {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}), w.skip ? "" : mmss(w.seconds))), "No wins yet.");
+}
+load(); setInterval(load, 10000);
+</script>
+</body></html>

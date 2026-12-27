@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f2e2e">
+<title>WiFi Gauntlet</title>
+<style>
+:root{
+  --bg:#0f2e2e; --deck:#174140; --edge:#2c5f5b; --ink:#f0f5e9; --soft:#a9c8bd;
+  --amber:#ffb52e; --amber-ink:#2b1b00; --coral:#ff8264; --mint:#86e6b5;
+  --display:"Avenir Next Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.45 var(--body);min-height:100vh;min-height:100dvh;
+  display:flex;justify-content:center;-webkit-tap-highlight-color:transparent}
+main{width:100%;max-width:460px;display:flex;flex-direction:column;
+  padding:max(18px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom))}
+h1,h2{font-family:var(--display);line-height:1.05;letter-spacing:-.01em;text-wrap:balance;font-weight:700}
+h1{font-size:44px} h2{font-size:32px}
+p{text-wrap:pretty} .soft{color:var(--soft)}
+h1:focus,h2:focus{outline:none}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation;border:0;border-radius:12px;background:none}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.main{background:var(--amber);color:var(--amber-ink);font-weight:700;min-height:54px;padding:12px 20px;width:100%}
+.main:active{transform:translateY(1px)} .main:disabled{opacity:.45;cursor:default}
+.plain{min-height:48px;padding:10px 16px;border:1.5px solid var(--edge);width:100%}
+.link{min-height:44px;padding:8px;color:var(--soft);text-decoration:underline;text-underline-offset:3px;align-self:center}
+.stack{display:flex;flex-direction:column;gap:16px} .row{display:flex;gap:12px}
+.row>*{flex:1}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:58px;margin-bottom:18px}
+.lives{display:flex;gap:7px;align-items:center} .lives i{width:13px;height:22px;border-radius:7px 7px 3px 3px;background:var(--amber)}
+.lives i.out{background:none;border:1.5px solid var(--edge)}
+.clock{font-variant-numeric:tabular-nums;color:var(--soft);min-width:3.2em;text-align:right}
+.arc{fill:none;stroke:var(--edge);stroke-width:9;stroke-linecap:round;transition:stroke .4s}
+.arc.on{stroke:var(--amber)} .dot{fill:var(--edge);transition:fill .4s} .dot.on{fill:var(--amber)}
+.say{font-weight:600} .say:empty{margin-top:-16px} .say.bad{color:var(--coral)} .say.good{color:var(--mint)}
+.level{display:grid;grid-template-columns:1fr auto;text-align:left;gap:2px 12px;padding:15px 18px;background:var(--deck);
+  border:1.5px solid var(--edge);width:100%}
+.level b{font:700 25px/1.1 var(--display)} .level .time{font:700 21px/1.2 var(--display);color:var(--amber)}
+.level small{font-size:15px;color:var(--soft);grid-column:1/-1}
+.level:active{border-color:var(--amber)}
+.pads{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pad{aspect-ratio:1.25;border-radius:18px;background:var(--deck);border:2px solid var(--c);color:var(--c);display:grid;place-items:center;
+  transition:background .12s,color .12s}
+.pad svg{width:44%;height:auto;max-height:60%} .pad.lit{background:var(--c);color:var(--bg)}
+.coded{font:700 clamp(26px,9vw,42px)/1.1 var(--display);letter-spacing:.08em;overflow-wrap:anywhere;text-align:center}
+.coded.plaintext{color:var(--amber)}
+.wheel{width:min(100%,280px);align-self:center;display:block} .wheel text{font:700 15px var(--display);text-anchor:middle;dominant-baseline:central;fill:var(--ink)}
+.wheel .inner{transition:transform .18s;transform-origin:150px 150px} .wheel .inner text{fill:var(--amber)}
+canvas{width:100%;height:170px;background:#0a2323;border-radius:14px;display:block}
+label{display:flex;flex-direction:column;gap:4px;font-weight:600}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:none}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--edge)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--edge)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-12px;border-radius:50%;background:var(--amber);border:0}
+input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;background:var(--amber);border:0}
+.cells{display:grid;gap:10px;width:min(100%,330px);align-self:center}
+.cell{aspect-ratio:1;border-radius:14px;background:var(--deck);border:2px solid var(--edge)}
+.cell.on{background:var(--coral);border-color:var(--coral)}
+input[type=text]{width:100%;min-height:54px;padding:10px 16px;border-radius:12px;border:1.5px solid var(--soft);background:#0a2323;font-size:19px}
+input::placeholder{color:var(--soft);opacity:1}
+.question{font:700 27px/1.2 var(--display);text-wrap:balance;overflow-wrap:anywhere}
+.scores{list-style:none;padding:0;width:100%} .scores li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--edge);font-variant-numeric:tabular-nums}
+.big{align-self:center;width:min(62%,230px);height:auto}
+.demo{background:var(--ink);color:var(--bg);text-align:center;font-weight:600;font-size:15px;padding:7px;border-radius:9px;margin-bottom:12px}
+.win .arc.on{animation:pulse 1.8s infinite} .win .arc:nth-child(3){animation-delay:.15s!important} .win .arc:nth-child(2){animation-delay:.3s!important}
+@keyframes pulse{50%{stroke:var(--mint)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main id="app"><p class="soft">Finding your device…</p></main>
+<script>
+"use strict";
+const app = document.getElementById("app");
+const guest = location.pathname.startsWith("/guest/") || location.pathname === "/";
+const api = guest ? "/api/" : "demo/";
+const params = new URLSearchParams(location.search);
+let state = null, clock = 0, busy = false, timers = [], note = null;
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v === true) node.setAttribute(k, "");
+    else if (v !== false && v != null) node.setAttribute(k, v);
+  }
+  node.append(...kids.flat().filter(k => k != null && k !== false));
+  return node;
+}
+function svg(markup) {
+  const box = document.createElement("div");
+  box.innerHTML = markup;             // only ever called with markup written in this file
+  return box.firstElementChild;
+}
+const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+const every = (fn, ms) => timers.push(setInterval(fn, ms));
+const mmss = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+function span(min) {
+  if (min % 1440 === 0) return plural(min / 1440, "day");
+  if (min % 60 === 0) return plural(min / 60, "hour");
+  return min < 60 ? plural(min, "minute") : Math.floor(min / 60) + " h " + (min % 60) + " min";
+}
+
+/* The WiFi symbol is the progress bar: one more piece lights for each trial passed. */
+function arcs(done, total, cls) {
+  const lit = total ? Math.round(done / total * 4) : 0;
+  const on = i => i < lit ? " on" : "";
+  return svg(`<svg class="${cls || ""}" viewBox="0 0 120 92" role="img" aria-label="${done} of ${total} trials passed">
+    <path class="arc${on(3)}" d="M9 36a72 72 0 0 1 102 0"/><path class="arc${on(2)}" d="M26 53a48 48 0 0 1 68 0"/>
+    <path class="arc${on(1)}" d="M43 70a24 24 0 0 1 34 0"/><circle class="dot${on(0)}" cx="60" cy="83" r="7"/></svg>`);
+}
+
+async function send(action, body) {
+  if (busy) return;
+  busy = true;
+  try {
+    const reply = await fetch(api + action, {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({token: state && state.token, ...body})});
+    const data = await reply.json();
+    if (!reply.ok) throw new Error(data.error);
+    state = data;
+    if (data.elapsed != null) clock = Date.now() - data.elapsed * 1000;
+    if (data.verdict === false) note = ["bad", data.lockedFor ? "Out of lives." : "Not quite. That cost you a life."];
+    else if (data.verdict === true) note = ["good", "Passed."];
+    else note = null;
+    busy = false;
+    draw();
+  } catch (err) {
+    busy = false;
+    const text = err instanceof TypeError || err instanceof SyntaxError || !err.message
+      ? "Lost contact with the portal. Check you're still on the guest WiFi." : err.message;
+    const line = document.getElementById("say");
+    if (state && line) { line.className = "say bad"; line.textContent = text; }
+    else trouble(text);
+  }
+}
+const say = () => el("p", {id: "say", class: "say " + (note ? note[0] : ""), role: "status"}, note ? note[1] : "");
+
+function show(...kids) {
+  timers.forEach(t => { clearTimeout(t); clearInterval(t); });
+  timers = [];
+  app.replaceChildren(...[state && state.demo && el("p", {class: "demo"}, "Practice mode. Nobody is let online."), ...kids].filter(Boolean));
+  scrollTo(0, 0);
+  const head = app.querySelector("h1,h2");
+  if (head) { head.tabIndex = -1; head.focus({preventScroll: true}); }
+}
+
+function trouble(text) {
+  show(el("div", {class: "stack"}, arcs(0, 4, "big"), el("h1", {}, "No signal"), el("p", {}, text),
+    el("button", {class: "main", onclick: hello}, "Try again")));
+}
+
+function draw() {
+  document.title = state.title;
+  if (state.status === "playing") return playing();
+  if (state.status === "online") return online();
+  if (state.status === "earned") return earned();
+  if (state.lockedFor) return locked();
+  lobby();
+}
+
+function lobby() {
+  if (!state.ready) return show(el("div", {class: "stack"}, arcs(0, 4, "big"), el("h1", {}, state.title),
+    el("p", {}, "The host hasn't finished setting this up, so the gate is staying shut for now.")));
+  show(el("div", {class: "stack"}, arcs(0, 4, "big"),
+    el("h1", {}, state.title),
+    el("p", {class: "soft"}, "You're connected, but there's no internet until you earn it. Harder runs last longer. You get three lives."),
+    say(),
+    state.levels.map(l => el("button", {class: "level", onclick: () => send("start", {level: l.id})},
+      el("b", {}, l.name), el("span", {class: "time"}, span(l.minutes)),
+      el("small", {}, plural(l.trials, "trial") + (l.hard ? " on hard" : "") + ", then prove you're in the house"))),
+    skipLink()));
+}
+function skipLink() {
+  if (!state.canSkip) return null;
+  return el("button", {class: "link", onclick: () => {
+    const box = el("input", {type: "text", "aria-label": "Skip phrase", autocomplete: "off", autocapitalize: "none", placeholder: "Skip phrase from the host"});
+    show(el("form", {class: "stack", onsubmit: e => { e.preventDefault(); send("skip", {phrase: box.value}); }},
+      el("h2", {}, "Skip the trials"), el("p", {class: "soft"}, "If the host gave you a phrase, type it here."),
+      box, say(), el("button", {class: "main"}, "Let me in"),
+      el("button", {class: "link", type: "button", onclick: draw}, "Back to the trials")));
+  }}, "I have a skip phrase");
+}
+
+function locked() {
+  const until = Date.now() + state.lockedFor * 1000;
+  const time = el("p", {class: "coded plaintext", role: "timer"}, mmss(state.lockedFor));
+  show(el("div", {class: "stack"}, arcs(0, 4, "big"), el("h1", {}, "Signal lost"),
+    el("p", {}, "You're out of lives. The gate reopens in:"), time));
+  every(() => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    if (left > 0) time.textContent = mmss(left);
+    else { state.lockedFor = 0; note = null; draw(); }
+  }, 250);
+}
+
+function playing() {
+  const s = state.stage;
+  const time = el("span", {class: "clock", "aria-hidden": "true"}, mmss((Date.now() - clock) / 1000));
+  const mark = arcs(s.index, s.total); mark.style.width = "70px";
+  const panel = el("div", {class: "stack"});
+  show(el("header", {}, mark,
+    el("span", {class: "lives", role: "img", "aria-label": plural(state.lives, "life").replace("lifes", "lives") + " left"},
+      [0, 1, 2].map(i => el("i", {class: i < state.lives ? "" : "out"}))), time), panel);
+  every(() => { time.textContent = mmss((Date.now() - clock) / 1000); }, 1000);
+  const answer = value => send("answer", {stage: s.id, answer: value});
+  stages[s.kind](panel, s.data, answer);
+  const head = panel.querySelector("h2");
+  if (head) head.focus({preventScroll: true});
+}
+
+const intro = (title, text) => [el("h2", {tabindex: "-1"}, title), el("p", {class: "soft"}, text), say()];
+const stages = {
+  sequence(panel, data, answer) {
+    const looks = [["#ffb52e", "Circle", '<circle cx="12" cy="12" r="9"/>'], ["#86e6b5", "Triangle", '<path d="M12 3l10 18H2z"/>'],
+      ["#8fc7ff", "Square", '<path d="M4 4h16v16H4z"/>'], ["#ff9fc0", "Cross", '<path d="M8 2h8v6h6v8h-6v6H8v-6H2V8h6z"/>']];
+    let taps = [], live = false;
+    const pads = looks.map(([color, name, shape], i) => {
+      const pad = el("button", {class: "pad", "aria-label": name, style: "--c:" + color, onclick: () => tap(i)});
+      pad.append(svg(`<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${shape}</svg>`));
+      return pad;
+    });
+    const count = el("p", {role: "status"}, "Watch closely…");
+    const again = el("button", {class: "plain", disabled: true, onclick: play}, "Show me again");
+    const flash = (i, ms) => { pads[i].classList.add("lit"); later(() => pads[i].classList.remove("lit"), ms); };
+    function tap(i) {
+      if (!live || busy) return;
+      flash(i, 160); taps.push(i);
+      count.textContent = taps.length + " of " + data.sequence.length;
+      if (taps.length === data.sequence.length) { live = false; later(() => answer(taps), 220); }
+    }
+    function play() {
+      live = false; taps = []; again.disabled = true; count.textContent = "Watch closely…";
+      data.sequence.forEach((pad, n) => later(() => flash(pad, data.speed * .65), 500 + n * data.speed));
+      later(() => { live = true; again.disabled = false; count.textContent = "Your turn"; }, 500 + data.sequence.length * data.speed);
+    }
+    panel.append(...intro("Repeat the handshake", "Watch the pads light up, then tap them in the same order."),
+      el("div", {class: "pads"}, pads), count, again);
+    later(play, 500);
+  },
+
+  cipher(panel, data, answer) {
+    let shift = 0, angle = 0;
+    const A = i => String.fromCharCode(65 + (i % 26 + 26) % 26);
+    const ring = (r, cls) => `<g class="${cls}">` + Array.from({length: 26}, (_, i) => {
+      const t = i / 26 * 2 * Math.PI - Math.PI / 2;
+      return `<text x="${150 + r * Math.cos(t)}" y="${150 + r * Math.sin(t)}">${A(i)}</text>`; }).join("") + "</g>";
+    const wheel = svg(`<svg class="wheel" viewBox="0 0 300 300" aria-hidden="true"><circle cx="150" cy="150" r="146" fill="#174140"/>
+      <circle cx="150" cy="150" r="108" fill="#0a2323"/>${ring(127, "outer")}${ring(90, "inner")}<path d="M150 40l7-11h-14z" fill="#ffb52e"/></svg>`);
+    const plain = el("p", {class: "coded plaintext", role: "status"});
+    function turn(by) {
+      shift = (shift + by + 26) % 26; angle -= by * 360 / 26;
+      wheel.querySelector(".inner").style.transform = `rotate(${-angle}deg)`;
+      plain.textContent = [...data.text].map(c => A(c.charCodeAt(0) - 65 - shift)).join("");
+    }
+    panel.append(...intro("Crack the password", data.backwards ? "Turn the wheel until the bottom line is a real word. It's spelled backwards, too."
+      : "Turn the wheel until the bottom line is a real word."),
+      el("p", {class: "coded", "aria-label": "Coded word " + data.text}, data.text), plain, wheel,
+      el("div", {class: "row"}, el("button", {class: "plain", "aria-label": "Turn back", onclick: () => turn(-1)}, "◀ Turn"),
+        el("button", {class: "plain", "aria-label": "Turn forward", onclick: () => turn(1)}, "Turn ▶")),
+      el("button", {class: "main", onclick: () => answer(shift)}, "That's the word"));
+    turn(0);
+  },
+
+  tuner(panel, data, answer) {
+    const canvas = el("canvas", {role: "img", "aria-label": "Two waves. Match yours to the dashed one."});
+    const names = ["Pitch", "Volume", "Position"].slice(0, data.target.length);
+    const start = data.target.map(t => t < 50 ? 95 : 5);
+    const level = el("p", {role: "status"});
+    const inputs = names.map((name, i) => el("input", {type: "range", min: 0, max: 100, step: 1, value: start[i], "aria-label": name, oninput: paint}));
+    const wave = (v, x) => Math.sin(x * Math.PI * 2 * (1.2 + v[0] / 100 * 4.5) + (v[2] || 0) / 100 * 5.6) * (.15 + v[1] / 100 * .8);
+    function paint() {
+      const mine = inputs.map(i => +i.value), box = canvas.getBoundingClientRect(), d = devicePixelRatio || 1;
+      canvas.width = box.width * d; canvas.height = box.height * d;
+      const g = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
+      const off = mine.map((m, i) => Math.abs(m - data.target[i])), ok = off.every(o => o <= 3);
+      for (const [v, color, dash] of [[data.target, "#f0f5e9", [7 * d, 7 * d]], [mine, ok ? "#86e6b5" : "#ffb52e", []]]) {
+        g.beginPath(); g.setLineDash(dash); g.strokeStyle = color; g.lineWidth = 3 * d;
+        for (let x = 0; x <= w; x += 2) g.lineTo(x, h / 2 - wave(v, x / w) * h * .46);
+        g.stroke();
+      }
+      level.textContent = ok ? "Locked on" : "Match: " + Math.max(0, 100 - Math.round(off.reduce((a, b) => a + b) / off.length * 1.2)) + "%";
+    }
+    panel.append(...intro("Tune in the signal", "Move the sliders until your wave sits on top of the dashed one."), canvas, level,
+      ...names.map((name, i) => el("label", {}, name, inputs[i])),
+      el("button", {class: "main", onclick: () => answer(inputs.map(i => +i.value))}, "Lock the signal"));
+    paint();
+  },
+
+  lights(panel, data, answer) {
+    const n = data.size;
+    let cells = data.cells.slice(), taps = [];
+    const count = el("p", {role: "status"});
+    const nodes = cells.map((_, i) => el("button", {class: "cell", onclick: () => tap(i)}));
+    function paint() {
+      nodes.forEach((c, i) => { c.classList.toggle("on", !!cells[i]);
+        c.setAttribute("aria-label", `Row ${Math.floor(i / n) + 1}, column ${i % n + 1}, ${cells[i] ? "noisy" : "clear"}`); });
+      count.textContent = cells.filter(Boolean).length + " noisy, " + plural(taps.length, "tap");
+    }
+    function tap(i) {
+      if (busy) return;
+      const x = i % n, y = Math.floor(i / n);
+      for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]])
+        if (x + a >= 0 && x + a < n && y + b >= 0 && y + b < n) cells[(y + b) * n + x + a] ^= 1;
+      taps.push(i); paint();
+      if (!cells.some(Boolean)) later(() => answer(taps), 250);
+      else if (taps.length > 400) reset();
+    }
+    function reset() { cells = data.cells.slice(); taps = []; paint(); }
+    panel.append(...intro("Clear the interference", "Tapping a square flips it and the squares touching its sides. Turn them all dark."),
+      el("div", {class: "cells", style: `grid-template-columns:repeat(${n},1fr)`}, nodes), count,
+      el("button", {class: "plain", onclick: reset}, "Start this one over"));
+    paint();
+  },
+
+  house(panel, data, answer) {
+    typed(panel, "Prove you're in the house", "The answer is somewhere inside. Go and look, this page will wait.",
+      el("p", {class: "question"}, data.question), {placeholder: "Your answer"}, answer);
+  },
+  code(panel, data, answer) {
+    typed(panel, "Find the house code", "There's a six-digit code on display inside. It changes, so be quick.", null,
+      {placeholder: "Six digits", inputmode: "numeric", maxlength: 9}, answer);
+  }
+};
+function typed(panel, title, text, extra, attrs, answer) {
+  const box = el("input", {type: "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false", "aria-label": "Your answer", maxlength: 100, ...attrs});
+  panel.append(...intro(title, text), el("form", {class: "stack", onsubmit: e => { e.preventDefault(); if (box.value.trim()) answer(box.value); }},
+    extra, box, el("button", {class: "main"}, "Answer")));
+}
+
+function earned() {
+  show(el("div", {class: "stack"}, arcs(4, 4, "big"), el("h1", {}, "You won"),
+    el("p", {}, "The network is slow to open the gate. Your win is saved, so you won't have to play again."), say(),
+    el("button", {class: "main", onclick: () => send("claim")}, "Open the gate")));
+  later(() => { if (!busy) send("claim"); }, 5000);
+}
+
+function online() {
+  const until = state.expires ? new Date(state.expires) : null;
+  const when = until && !isNaN(until) ? "You're online until " + until.toLocaleString([], {weekday: "long", ...(until - Date.now() > 5184e5 && {day: "numeric", month: "long"}), hour: "2-digit", minute: "2-digit"}) + "."
+    : "You're online.";
+  const big = arcs(4, 4, "big win");
+  const sign = state.canSign && !state.signed && (() => {
+    const box = el("input", {type: "text", maxlength: 3, "aria-label": "Your initials", placeholder: "Initials", autocomplete: "off", autocapitalize: "characters"});
+    return el("form", {class: "row", onsubmit: e => { e.preventDefault(); if (box.value.trim()) send("sign", {initials: box.value}); }},
+      box, el("button", {class: "plain"}, "Sign the board"));
+  })();
+  show(el("div", {class: "stack"}, big, el("h1", {}, "Full signal"), el("p", {}, when,
+      state.canSign ? " You finished in " + mmss(state.seconds) + "." : ""),
+    /* Loading this page is what tells a phone's sign-in window that it can close. */
+    !state.demo && el("button", {class: "main", onclick: () => { location.href = "http://captive.apple.com/hotspot-detect.html"; }}, "Go online"),
+    sign, say(),
+    state.best.length > 0 && el("div", {}, el("h2", {}, "Fastest runs"), el("ol", {class: "scores"},
+      state.best.map(b => el("li", {}, el("b", {}, b.initials), mmss(b.seconds))))),
+    el("button", {class: "link", onclick: () => send("again")}, state.demo ? "Play again" : "Play again to reset the clock")));
+}
+
+function hello() { state = null; note = null; send("hello", {mac: params.get("id")}); }
+hello();
+</script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+name: "WiFi Gauntlet"
+version: "0.1.0"
+slug: "wifi_gauntlet"
+description: "A UniFi captive portal that makes guests win their internet access"
+url: "https://github.com/hacwa/ha-wifi-gauntlet/tree/main/wifi_gauntlet"
+
+arch:
+  - amd64
+  - aarch64
+
+startup: application
+boot: auto
+homeassistant_api: true
+
+ingress: true
+ingress_port: 8099
+panel_icon: "mdi:wifi-lock"
+panel_title: "WiFi Gauntlet"
+
+# UniFi always sends guests to port 80, so leave this mapping alone.
+ports:
+  80/tcp: 80
+ports_description:
+  80/tcp: "Guest portal"
+watchdog: "http://[HOST]:[PORT:80]/healthz"
+
+options:
+  portal_title: "WiFi Gauntlet"
+  guest_ssid: ""
+  unifi_url: ""
+  unifi_api_key: ""
+  unifi_site: "default"
+  unifi_verify_tls: false
+  house_questions: []
+  rotating_code: false
+  rotating_code_minutes: 30
+  dialup_minutes: 120
+  broadband_minutes: 1440
+  fibre_minutes: 4320
+  speed_limit_mbps: 0
+  lockout_seconds: 60
+
+schema:
+  portal_title: "str(1,40)"
+  guest_ssid: "str?"
+  unifi_url: "str?"
+  unifi_api_key: "password?"
+  unifi_site: str
+  unifi_verify_tls: bool
+  house_questions:
+    - question: str
+      answers: str
+  rotating_code: bool
+  rotating_code_minutes: "int(5,1440)"
+  dialup_minutes: "int(1,1000000)"
+  broadband_minutes: "int(1,1000000)"
+  fibre_minutes: "int(1,1000000)"
+  speed_limit_mbps: "int(0,100)"
+  lockout_seconds: "int(5,600)"
+  skip_phrase: "str(8,100)?"
