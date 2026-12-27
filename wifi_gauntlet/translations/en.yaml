@@ -14,5 +14,7 @@ configuration:
   speed_limit_mbps: {name: Speed limit per guest (Mbps), description: 0 means no limit.}
   lockout_seconds: {name: Lockout after three mistakes (seconds), description: "Doubles each time, up to 10 minutes."}
   skip_phrase: {name: Skip phrase, description: "Optional. Lets someone in without playing. At least 8 characters."}
+  replay_on_reconnect: {name: Play again after leaving, description: Guests who leave the WiFi lose their pass and have to win it again.}
+  away_minutes: {name: Minutes away before a pass is lost, description: "Phones drop WiFi briefly when locked or moving around, so very low numbers will annoy people."}
 network:
   80/tcp: Guest portal. UniFi needs this to be 80.

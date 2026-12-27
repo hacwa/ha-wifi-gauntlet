@@ -34,6 +34,7 @@ LIVES = 3
 RUN_TTL = 30 * 60          # an abandoned game is forgotten after this
 MIN_TRIAL_SECONDS = float(os.environ.get("GAUNTLET_MIN_TRIAL_SECONDS", "2"))
 MAX_RUNS = 300
+WATCH_SECONDS = 15         # how often to check who has left
 MAX_BODY = 4096
 MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 
@@ -53,6 +54,8 @@ DEFAULTS = {
     "speed_limit_mbps": 0,
     "lockout_seconds": 60,
     "skip_phrase": "",
+    "replay_on_reconnect": True,
+    "away_minutes": 10,
 }
 
 LEVELS = {
@@ -270,8 +273,15 @@ class UniFi:
         return self.call("GET", f"/v1/sites/{self.site()}/clients/{client_id}")
 
     def guests(self):
-        return self.call("GET", f"/v1/sites/{self.site()}/clients",
-                         filter="access.type.eq('GUEST')", limit=200).get("data", [])
+        """Every guest device connected right now."""
+        found = []
+        while True:
+            page = self.call("GET", f"/v1/sites/{self.site()}/clients",
+                             filter="access.type.eq('GUEST')", limit=200, offset=len(found))
+            rows = page.get("data", [])
+            found += rows
+            if not rows or len(found) >= page.get("totalCount", 0):
+                return found
 
     def authorise(self, client_id, minutes):
         body = {"action": "AUTHORIZE_GUEST_ACCESS",
@@ -319,6 +329,13 @@ class Game:
         self.runs, self.by_device, self.lockouts = {}, {}, {}
         self.history_path = DATA / "history.json"
         self.history = self._read(self.history_path, [])
+        # Winners' devices, so a pass can be cancelled when its owner leaves.
+        # {mac: {"id", "granted", "ends", "away", "lapsed"}}
+        self.passes_path = DATA / "passes.json"
+        self.passes = self._read(self.passes_path, {})
+        for held in self.passes.values():
+            held["away"] = 0  # time the app was off doesn't count as time away
+        self.last_watch = None
         key_path = DATA / "code.key"
         if not key_path.exists():
             key_path.write_text(secrets.token_hex(32))
@@ -539,9 +556,69 @@ class Game:
                 log(f"Could not let {run.mac} online: {err}")
                 return
             log(f"{run.mac} is online for {minutes} minutes ({run.level})")
+            if self.cfg.replay_on_reconnect:
+                self._hold(run, minutes)
             self._remember({"at": int(time.time()), "mac": run.mac, "level": run.level,
                             "seconds": run.seconds, "skip": run.via_skip, "initials": ""})
         run.status = "online"
+
+    # -- leaving and coming back --------------------------------------------
+    def watch(self, now=None):
+        """One look at who is connected. Cancels the pass of anyone away too long.
+
+        Time away only adds up between successful looks, so an outage or a restart
+        never costs a guest their pass.
+        """
+        now = now or time.time()
+        with self.lock:
+            if not self.passes:
+                self.last_watch = now
+                return
+        here = {str(g.get("macAddress", "")).lower(): g for g in self.unifi.guests()}
+        gap = 0 if self.last_watch is None else min(now - self.last_watch, WATCH_SECONDS * 2)
+        self.last_watch = now
+        cancel, changed = [], False
+        with self.lock:
+            for mac, held in list(self.passes.items()):
+                guest = here.get(mac)
+                if held["granted"] >= now:
+                    continue  # won while we were looking, so this list is out of date
+                if now > held["ends"]:
+                    del self.passes[mac]
+                    changed = True
+                elif guest is None:
+                    held["away"] += gap
+                    if not held["lapsed"] and held["away"] >= self.cfg.away_minutes * 60:
+                        held["lapsed"] = changed = True
+                        cancel.append((mac, held["id"], False))
+                elif not (guest.get("access") or {}).get("authorized"):
+                    del self.passes[mac]
+                    changed = True
+                elif held["lapsed"]:
+                    cancel.append((mac, guest["id"], True))
+                else:
+                    held["away"], held["id"] = 0, guest["id"]
+            if changed:
+                self._save_passes()
+        for mac, client_id, back in cancel:
+            try:
+                self.unifi.kick(client_id)
+                log(f"{mac} was away too long, so its pass is cancelled")
+            except UniFiError as err:
+                # UniFi may not act on a device that isn't connected. The pass stays
+                # marked as lapsed, so it is cancelled the moment the device returns.
+                if back:
+                    log(f"Could not cancel the pass for {mac}, will retry: {err}")
+
+    def _hold(self, run, minutes):
+        with self.lock:
+            now = time.time()
+            self.passes[run.mac] = {"id": run.client_id, "granted": now, "ends": now + minutes * 60,
+                                    "away": 0, "lapsed": False}
+            self._save_passes()
+
+    def _save_passes(self):
+        self._write(self.passes_path, self.passes)
 
     # -- scores -----------------------------------------------------------
     def _remember(self, entry):
@@ -550,12 +627,16 @@ class Game:
             self._save()
 
     def _save(self):
-        temp = self.history_path.with_suffix(".tmp")
+        self._write(self.history_path, self.history)
+
+    @staticmethod
+    def _write(path, value):
+        temp = path.with_suffix(".tmp")
         try:
-            temp.write_text(json.dumps(self.history))
-            temp.replace(self.history_path)
+            temp.write_text(json.dumps(value))
+            temp.replace(path)
         except OSError as err:
-            log(f"Could not save scores: {err}")
+            log(f"Could not save {path.name}: {err}")
 
     def sign(self, run, initials):
         initials = re.sub(r"[^A-Z0-9]", "", str(initials).upper())[:3]
@@ -594,7 +675,8 @@ class Game:
         if run.status == "playing":
             view["elapsed"] = int(time.time() - run.started)
         if run.status in ("earned", "online"):
-            view.update(seconds=run.seconds, expires=run.expires, signed=run.signed,
+            view.update(away=self.cfg.away_minutes if self.cfg.replay_on_reconnect else 0,
+                        seconds=run.seconds, expires=run.expires, signed=run.signed,
                         canSign=run.seconds is not None and not run.via_skip,
                         level=run.level, best=self.best(run.level) if run.level else [])
         return view
@@ -604,6 +686,7 @@ class Game:
         result = {"title": self.cfg.portal_title, "ssid": self.cfg.guest_ssid,
                   "questions": len(self.cfg.questions), "codeOn": bool(self.cfg.rotating_code),
                   "ready": self.cfg.has_gate(), "unifi": True, "error": None,
+                  "away": self.cfg.away_minutes if self.cfg.replay_on_reconnect else 0,
                   "guests": [], "playing": 0, "waiting": 0}
         if self.cfg.rotating_code:
             result.update(code=self.code(), codeLeft=self.code_seconds_left())
@@ -823,6 +906,19 @@ def publish_code(game):
         time.sleep(min(30, game.code_seconds_left() + 1))
 
 
+def keep_watch(game):
+    failing = False
+    while True:
+        time.sleep(WATCH_SECONDS)
+        try:
+            game.watch()
+            failing = False
+        except Exception as err:  # this thread must outlive any surprise
+            if not failing:
+                log(f"Can't check who has left: {err}")
+            failing = True
+
+
 def self_test():
     rng = random.Random(1)
     for hard in (False, True):
@@ -858,6 +954,8 @@ def main():
         log(f"WARNING: {err}")
     if cfg.rotating_code:
         threading.Thread(target=publish_code, args=(game,), daemon=True).start()
+    if cfg.replay_on_reconnect:
+        threading.Thread(target=keep_watch, args=(game,), daemon=True).start()
     admin = Server(("", ADMIN_PORT), AdminHandler, game)
     threading.Thread(target=admin.serve_forever, daemon=True).start()
     log(f"Portal listening on {GUEST_PORT}, host panel on {ADMIN_PORT}")

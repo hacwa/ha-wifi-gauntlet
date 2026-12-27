@@ -10,6 +10,7 @@ class Fake:
     def __init__(self):
         self.down = False
         self.actions = []
+        self.away = set()  # client ids that have left the WiFi
         self.clients = {}
         for n, kind in ((1, "GUEST"), (2, "GUEST"), (3, "GUEST"), (9, "DEFAULT")):
             cid = f"22222222-2222-4222-8222-00000000000{n}"
@@ -52,12 +53,16 @@ class Fake:
                     rows = [c for c in fake.clients.values() if c["access"]["type"] == "GUEST"]
                 else:
                     return self.out(400, {"message": "bad filter " + f})
-                self.out(200, {"data": rows})
+                rows = [c for c in rows if c["id"] not in fake.away]
+                start = int(q.get("offset", 0))
+                self.out(200, {"data": rows[start:start + 2], "totalCount": len(rows)})
 
             def do_POST(self):
                 if not self.gate(): return
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 client = fake.clients[self.path.split("/")[-2]]
+                if client["id"] in fake.away:
+                    return self.out(404, {"message": "not connected"})
                 fake.actions.append((client["macAddress"], body))
                 if body["action"] == "AUTHORIZE_GUEST_ACCESS":
                     grant = {"authorizedAt": "2026-12-27T14:00:00Z", "expiresAt": "2030-01-01T10:00:00Z", "authorizationMethod": "API"}

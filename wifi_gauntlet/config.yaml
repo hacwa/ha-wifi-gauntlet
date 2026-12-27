@@ -1,5 +1,5 @@
 name: "WiFi Gauntlet"
-version: "0.1.0"
+version: "0.2.0"
 slug: "wifi_gauntlet"
 description: "A UniFi captive portal that makes guests win their internet access"
 url: "https://github.com/hacwa/ha-wifi-gauntlet/tree/main/wifi_gauntlet"
@@ -39,6 +39,8 @@ options:
   fibre_minutes: 4320
   speed_limit_mbps: 0
   lockout_seconds: 60
+  replay_on_reconnect: true
+  away_minutes: 10
 
 schema:
   portal_title: "str(1,40)"
@@ -58,3 +60,5 @@ schema:
   speed_limit_mbps: "int(0,100)"
   lockout_seconds: "int(5,600)"
   skip_phrase: "str(8,100)?"
+  replay_on_reconnect: bool
+  away_minutes: "int(1,1440)"

@@ -38,9 +38,11 @@ Until there is a house question or the rotating code is on, nobody can get onlin
 2. Go to **UniFi Network > Clients > Hotspot > Landing Page**. Under
    **Authentication Methods**, choose **External Portal Server** and enter Home
    Assistant's IP address.
-3. If there is a **Pre-Authorization Access** list, add Home Assistant's IP address.
-4. Add a firewall rule from the guest (Hotspot) zone to Home Assistant's IP address,
-   **TCP port 80 only**. Don't open port 8123 or anything else.
+3. If the game doesn't open, add a firewall rule from the guest (Hotspot) zone to Home
+   Assistant's IP address, **TCP port 80 only**.
+
+Avoid adding Home Assistant to **Pre-Authorization Access**. That list may open every
+port, which would show guests your Home Assistant login page.
 
 ### 5. Test it
 
@@ -48,6 +50,15 @@ Until there is a house question or the rotating code is on, nobody can get onlin
 2. Check that `http://<home-assistant-ip>:8123` doesn't load from the guest WiFi.
 3. Win, then check you're online.
 4. In the panel, use **End session** and check you're cut off.
+
+## Leaving and coming back
+
+A pass is cancelled when its owner has been off the WiFi for 10 minutes, so they have to
+win it again. You can change the time, or turn this off, in the Configuration tab.
+
+- UniFi can take a few minutes to notice that a phone has gone, so it may take longer.
+- A returning phone may get a few seconds of internet before it is cut off and asked to play.
+- Time when UniFi can't be reached, or this app is restarting, doesn't count as away.
 
 ## Good house questions
 
@@ -69,7 +80,7 @@ address. For that you need a WiFi password as well.
 ## If something goes wrong
 
 - **The app won't start:** something else on Home Assistant is probably using port 80.
-- **The game never opens:** check step 4, especially the firewall rule. Then open
+- **The game never opens:** check step 4 and its firewall rule. Then open
   `http://neverssl.com` on the phone to trigger it.
 - **"The network can't see your device yet":** check the UniFi site name.
 - **"This device is on the normal WiFi":** the WiFi network isn't set as a Hotspot.

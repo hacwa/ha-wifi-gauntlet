@@ -353,6 +353,7 @@ function online() {
   })();
   show(el("div", {class: "stack"}, big, el("h1", {}, "Full signal"), el("p", {}, when,
       state.canSign ? " You finished in " + mmss(state.seconds) + "." : ""),
+    state.away > 0 && el("p", {class: "soft"}, "Leave the WiFi for more than " + span(state.away) + " and you'll have to win it again."),
     /* Loading this page is what tells a phone's sign-in window that it can close. */
     !state.demo && el("button", {class: "main", onclick: () => { location.href = "http://captive.apple.com/hotspot-detect.html"; }}, "Go online"),
     sign, say(),

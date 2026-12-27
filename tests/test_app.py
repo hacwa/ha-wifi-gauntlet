@@ -156,6 +156,66 @@ class Play(Base):
         self.assertEqual((view["status"], self.fake.actions), ("online", []))
 
 
+class Leaving(Base):
+    CID = "22222222-2222-4222-8222-000000000001"
+
+    def setUp(self):
+        super().setUp()
+        self.play("dialup")
+        self.now = time.time() + 1
+        self.game.watch(self.now)
+
+    def pass_time(self, minutes, game=None):
+        for _ in range(int(minutes * 60 / app.WATCH_SECONDS)):
+            self.now += app.WATCH_SECONDS
+            (game or self.game).watch(self.now)
+
+    def kicked(self): return self.fake.actions[-1][1]["action"] == "UNAUTHORIZE_GUEST_ACCESS"
+
+    def test_staying_keeps_the_pass(self):
+        self.pass_time(60); self.assertFalse(self.kicked())
+
+    def test_short_drop_is_forgiven_every_time(self):
+        for _ in range(4):
+            self.fake.away.add(self.CID); self.pass_time(9); self.fake.away.clear(); self.pass_time(1)
+        self.assertFalse(self.kicked()); self.assertEqual(self.join()["status"], "online")
+
+    def test_long_absence_means_playing_again(self):
+        self.fake.away.add(self.CID); self.pass_time(11); self.assertFalse(self.kicked())  # UniFi refuses while away
+        self.fake.away.clear(); self.pass_time(.25)
+        self.assertTrue(self.kicked()); self.assertEqual(self.join()["status"], "lobby")
+        self.pass_time(1); self.assertEqual(self.game.passes, {})
+        self.assertEqual(self.play("dialup")["status"], "online")
+        self.now = time.time() + 1; self.pass_time(5); self.assertFalse(self.kicked())
+
+    def test_lapsed_pass_survives_restart(self):
+        self.fake.away.add(self.CID); self.pass_time(11); self.fake.away.clear()
+        again = app.Game(self.cfg, app.UniFi(self.cfg)); again.watch(self.now + 5)
+        self.assertTrue(self.kicked())
+
+    def test_outage_and_restart_are_not_absence(self):
+        self.fake.away.add(self.CID); self.pass_time(5); self.fake.down = True
+        for _ in range(80):
+            self.now += 15
+            with self.assertRaises(app.UniFiError): self.game.watch(self.now)
+        self.fake.down = False; self.pass_time(2)
+        self.assertFalse(self.game.passes["02:00:00:00:00:01"]["lapsed"])
+        again = app.Game(self.cfg, app.UniFi(self.cfg)); self.now += 3600; self.pass_time(9, again)
+        self.assertFalse(again.passes["02:00:00:00:00:01"]["lapsed"])
+
+    def test_other_guests_are_left_alone(self):
+        other = "22222222-2222-4222-8222-000000000002"
+        self.fake.clients[other]["access"]["authorized"] = True
+        self.fake.away.add(other); self.pass_time(20); self.fake.away.clear(); self.pass_time(1)
+        self.assertFalse(self.kicked())
+
+
+class StayingAllowed(Base):
+    options = {"replay_on_reconnect": False}
+    def test_nothing_is_tracked(self):
+        self.assertEqual(self.play("dialup")["away"], 0); self.assertEqual(self.game.passes, {})
+
+
 class NoGate(Base):
     options = {"house_questions": []}
     def test_stays_shut(self):

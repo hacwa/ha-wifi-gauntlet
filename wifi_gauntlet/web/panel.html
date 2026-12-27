@@ -55,7 +55,8 @@ async function load() {
     row("UniFi connection", s.unifi ? "" : s.error, s.unifi ? "Working" : "Not working", !s.unifi),
     row("Proof they're in the house", s.ready ? "" : "Add at least one house question, or turn on the rotating code.",
       s.ready ? [s.questions && s.questions + (s.questions === 1 ? " question" : " questions"), s.codeOn && "rotating code"].filter(Boolean).join(" + ") : "Missing", !s.ready),
-    row("Guest WiFi name", s.ssid ? "" : "Needed for the QR poster.", s.ssid || "Missing", !s.ssid)]);
+    row("Guest WiFi name", s.ssid ? "" : "Needed for the QR poster.", s.ssid || "Missing", !s.ssid),
+    row("Play again after leaving", "", s.away ? "After " + s.away + (s.away === 1 ? " minute" : " minutes") + " away" : "Off")]);
   if (s.unifi) fill("guests", s.guests.map(g => {
     const b = document.createElement("button"); b.textContent = "End session";
     b.onclick = async () => { b.disabled = true; b.textContent = "Ending…";
