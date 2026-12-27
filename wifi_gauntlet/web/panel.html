@@ -25,12 +25,17 @@ li span:first-child{min-width:0;overflow-wrap:anywhere} li small{display:block;c
 <section id="codebox" hidden><h2>House code</h2><p class="code" id="code"></p><p class="soft" id="codeleft"></p></section>
 <section><h2>Setup</h2><ul id="checks"></ul></section>
 <section><h2>Online now</h2><ul id="guests"></ul></section>
+<section><h2>Failed attempts</h2><ul id="failures"></ul></section>
+<section id="speakerbox"><h2>Speaker announcements</h2><ul id="speaker"></ul></section>
 <section><h2>Recent wins</h2><ul id="wins"></ul></section>
 </main>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const names = {dialup: "Dial-up", broadband: "Broadband", fibre: "Fibre"};
+const trials = {sequence: "Light sequence", cipher: "Cipher wheel", tuner: "Radio tuner", lights: "Lights grid", house: "House question", code: "House code", skip: "Skip phrase"};
+const events = {mistake: "Someone gets one wrong", lockout: "Someone loses all three lives", win: "Someone wins"};
+const when = t => new Date(t * 1000).toLocaleString([], {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
 const mmss = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 function row(title, sub, end, bad) {
   const li = document.createElement("li"), a = document.createElement("span");
@@ -64,8 +69,20 @@ async function load() {
       if (r && r.ok) load(); else { b.disabled = false; b.textContent = "Didn't work, try again"; } };
     return row(g.name, g.ip, b);
   }), "Nobody has earned it yet."); else fill("guests", [], "Can't tell while UniFi isn't connected.");
+  fill("failures", s.failures.map(f => row(
+    f.kind === "house" ? f.question + " \u201c" + f.guess + "\u201d" : trials[f.kind] + (f.guess ? " \u201c" + f.guess + "\u201d" : ""),
+    (f.name || f.mac) + ", " + when(f.at), f.locked ? "Locked out" : "", f.locked)), "Nobody has slipped up yet.");
+  if (!$("speaker").contains(document.activeElement)) fill("speaker", Object.keys(events).map(e => {
+    if (!s.announce[e]) return row(events[e], "", "Off");
+    const b = document.createElement("button"); b.textContent = "Test";
+    b.onclick = async () => { b.disabled = true; b.textContent = "Sending…";
+      const r = await fetch("api/announce", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({event: e})}).catch(() => null);
+      const d = r && await r.json().catch(() => null);
+      b.disabled = false; b.textContent = r && r.ok ? "Sent" : "Failed: " + (d && d.error || "no reply"); };
+    return row(events[e], s.quiet[0] === s.quiet[1] ? "" : "Silent from " + s.quiet[0] + " to " + s.quiet[1], b);
+  }));
   fill("wins", s.wins.map(w => row(w.skip ? "Used the skip phrase" : (w.initials || "Unsigned") + ", " + names[w.level],
-    new Date(w.at * 1000).toLocaleString([], {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}), w.skip ? "" : mmss(w.seconds))), "No wins yet.");
+    when(w.at), w.skip ? "" : mmss(w.seconds))), "No wins yet.");
 }
 load(); setInterval(load, 10000);
 </script>

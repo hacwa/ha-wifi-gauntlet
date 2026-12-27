@@ -16,5 +16,10 @@ configuration:
   skip_phrase: {name: Skip phrase, description: "Optional. Lets someone in without playing. At least 8 characters."}
   replay_on_reconnect: {name: Play again after leaving, description: Guests who leave the WiFi lose their pass and have to win it again.}
   away_minutes: {name: Minutes away before a pass is lost, description: "Phones drop WiFi briefly when locked or moving around, so very low numbers will annoy people."}
+  announce_mistake_id: {name: "Announce: one wrong answer", description: "Webhook trigger from UniFi Protect's Alarm Manager. Leave empty for silence."}
+  announce_lockout_id: {name: "Announce: all three lives lost", description: "Webhook trigger from UniFi Protect's Alarm Manager. Leave empty for silence."}
+  announce_win_id: {name: "Announce: someone wins", description: "Webhook trigger from UniFi Protect's Alarm Manager. Leave empty for silence."}
+  quiet_from: {name: Quiet from, description: "No announcements after this time, such as 22:00."}
+  quiet_until: {name: Quiet until, description: "Set both times the same to never be quiet."}
 network:
   80/tcp: Guest portal. UniFi needs this to be 80.

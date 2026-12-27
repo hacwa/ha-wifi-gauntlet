@@ -60,6 +60,27 @@ win it again. You can change the time, or turn this off, in the Configuration ta
 - A returning phone may get a few seconds of internet before it is cut off and asked to play.
 - Time when UniFi can't be reached, or this app is restarting, doesn't count as away.
 
+## Failed attempts
+
+The app's panel lists the last 20 failures: when, which device, which trial, and what was
+typed for house questions. Wrong skip phrases are listed without what was typed.
+
+## Speaker announcements
+
+A UniFi speaker can announce failures and wins. The words, speaker and volume are all set
+in UniFi Protect. You need Home Assistant's UniFi Protect integration to be connected.
+
+1. In Protect's **Alarm Manager**, create an automation.
+2. For the trigger, choose **Webhook**. Copy its ID or URL.
+3. For the action, choose **Play Text on Speaker**, pick your speaker and type the words.
+4. Save it, then paste the ID or URL into this app's **Configuration** tab, next to the
+   event it's for. Save and restart the app.
+5. Open the app's panel and press **Test**.
+
+Announcements are at least 20 seconds apart, except lockouts, which are always announced.
+Nothing is announced in quiet hours (22:00 to 08:00 unless you change it) or in practice
+mode. The **Test** button works at any time.
+
 ## Good house questions
 
 Use things that can't be seen from the street or guessed: a word on a note under the

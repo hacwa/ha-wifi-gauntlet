@@ -34,6 +34,7 @@ LIVES = 3
 RUN_TTL = 30 * 60          # an abandoned game is forgotten after this
 MIN_TRIAL_SECONDS = float(os.environ.get("GAUNTLET_MIN_TRIAL_SECONDS", "2"))
 MAX_RUNS = 300
+ANNOUNCE_GAP = 20          # seconds of peace between announcements
 WATCH_SECONDS = 15         # how often to check who has left
 MAX_BODY = 4096
 MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
@@ -56,6 +57,11 @@ DEFAULTS = {
     "skip_phrase": "",
     "replay_on_reconnect": True,
     "away_minutes": 10,
+    "announce_mistake_id": "",
+    "announce_lockout_id": "",
+    "announce_win_id": "",
+    "quiet_from": "22:00",
+    "quiet_until": "08:00",
 }
 
 LEVELS = {
@@ -192,6 +198,16 @@ class Config:
         except FileNotFoundError:
             return cls({})
 
+    def trigger(self, event):
+        """The Protect webhook trigger for an event. Accepts the bare ID or the whole URL."""
+        value = str(getattr(self, f"announce_{event}_id")).strip().rstrip("/")
+        return value.rsplit("/", 1)[-1]
+
+    def quiet(self, now=None):
+        clock = time.strftime("%H:%M", time.localtime(now))
+        start, end = self.quiet_from, self.quiet_until
+        return start <= clock < end if start <= end else clock >= start or clock < end
+
     def minutes(self, level):
         return int(getattr(self, level + "_minutes"))
 
@@ -297,12 +313,75 @@ class UniFi:
                   {"action": "UNAUTHORIZE_GUEST_ACCESS"})
 
 
+# ------------------------------------------------------------- announcements
+
+def home_assistant(method, path, body=None):
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        raise OSError("not running under Home Assistant")
+    request = urllib.request.Request(
+        os.environ.get("GAUNTLET_CORE_API", "http://supervisor/core/api") + path, method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=10) as reply:
+        return json.loads(reply.read() or b"null")
+
+
+class Announcer:
+    """Fires UniFi Protect automations, which do the talking on a UniFi speaker.
+
+    What is said, by which speaker and how loudly is all set in Protect. The app only
+    fires the trigger, through the Protect connection Home Assistant already has.
+    """
+
+    EVENTS = ("mistake", "lockout", "win")
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.lock = threading.Lock()
+        self.last = 0.0
+
+    def say(self, event):
+        """Announce in the background, so a slow speaker never slows the game."""
+        if not self.cfg.trigger(event) or self.cfg.quiet():
+            return
+        with self.lock:
+            if time.time() - self.last < ANNOUNCE_GAP and event != "lockout":
+                return
+            self.last = time.time()
+        threading.Thread(target=self._try, args=(event,), daemon=True).start()
+
+    def _try(self, event):
+        try:
+            self.fire(event)
+        except (OSError, ValueError, LookupError) as err:
+            log(f"Could not announce a {event}: {err}")
+
+    def fire(self, event):
+        entries = home_assistant("GET", "/config/config_entries/entry?domain=unifiprotect")
+        ready = [e["entry_id"] for e in entries if e.get("state") == "loaded"]
+        if not ready:
+            raise LookupError("Home Assistant isn't connected to UniFi Protect")
+        # With several consoles, only the one that knows the trigger does anything.
+        failure = None
+        for entry in ready:
+            try:
+                home_assistant("POST", "/services/unifiprotect/trigger_alarm_webhook",
+                               {"config_entry_id": entry, "trigger_id": self.cfg.trigger(event)})
+            except OSError as err:
+                failure = err
+            else:
+                return
+        raise failure
+
+
 # ---------------------------------------------------------------------- game
 
 class Run:
     def __init__(self, mac, addr, demo):
         self.token = secrets.token_urlsafe(24)
         self.mac, self.addr, self.demo = mac, addr, demo
+        self.name = ""
         self.lock = threading.Lock()
         self.touched = time.time()
         self.status = "lobby"   # lobby, playing, earned, online
@@ -329,6 +408,9 @@ class Game:
         self.runs, self.by_device, self.lockouts = {}, {}, {}
         self.history_path = DATA / "history.json"
         self.history = self._read(self.history_path, [])
+        self.failures_path = DATA / "failures.json"
+        self.failures = self._read(self.failures_path, [])
+        self.announcer = Announcer(cfg)
         # Winners' devices, so a pass can be cancelled when its owner leaves.
         # {mac: {"id", "granted", "ends", "away", "lapsed"}}
         self.passes_path = DATA / "passes.json"
@@ -413,6 +495,7 @@ class Game:
             run.touched = time.time()
             if client:
                 run.client_id = client["id"]
+                run.name = str(client.get("name") or "")[:60]
                 access = client.get("access") or {}
                 if access.get("authorized"):
                     if run.status in ("lobby", "earned"):
@@ -508,9 +591,9 @@ class Game:
             else:
                 self._deal(run)
             return True
-        if kind in ("house", "code"):
-            log(f"Wrong house answer from {run.mac}")
         run.lives -= 1
+        question = run.stage["data"].get("question", "")
+        self._failed(run, kind, answer if kind in ("house", "code") else "", question, run.lives <= 0)
         if run.lives <= 0:
             self.lock_out(run)
             run.reset()
@@ -526,6 +609,8 @@ class Game:
             raise PlayerError("Wait for the timer, then try again.")
         if not hmac.compare_digest(normalise(phrase).encode(),
                                    normalise(self.cfg.skip_phrase).encode()):
+            # The guess itself isn't kept: a near miss would give the phrase away.
+            self._failed(run, "skip", "", "", True)
             self.lock_out(run)
             run.reset()
             run.status = "lobby"
@@ -556,6 +641,7 @@ class Game:
                 log(f"Could not let {run.mac} online: {err}")
                 return
             log(f"{run.mac} is online for {minutes} minutes ({run.level})")
+            self.announcer.say("win")
             if self.cfg.replay_on_reconnect:
                 self._hold(run, minutes)
             self._remember({"at": int(time.time()), "mac": run.mac, "level": run.level,
@@ -625,6 +711,19 @@ class Game:
         with self.lock:
             self.history = (self.history + [entry])[-200:]
             self._save()
+
+    def _failed(self, run, kind, guess, question, locked):
+        if run.demo:
+            return
+        guess = "".join(c for c in str(guess) if c.isprintable())[:60]
+        entry = {"at": int(time.time()), "mac": run.mac, "name": run.name, "kind": kind,
+                 "guess": guess, "question": question[:120], "locked": locked}
+        with self.lock:
+            self.failures = (self.failures + [entry])[-200:]
+            self._write(self.failures_path, self.failures)
+        log(f"Failed attempt by {run.name or run.mac}: {kind}" + (f", guessed {guess!r}" if guess else "")
+            + (", locked out" if locked else ""))
+        self.announcer.say("lockout" if locked else "mistake")
 
     def _save(self):
         self._write(self.history_path, self.history)
@@ -701,6 +800,9 @@ class Game:
             result.update(unifi=False, error=str(err))
         with self.lock:
             result["playing"] = sum(r.status == "playing" and not r.demo for r in self.runs.values())
+            result["failures"] = list(reversed(self.failures[-20:]))
+            result["announce"] = {e: bool(self.cfg.trigger(e)) for e in Announcer.EVENTS}
+            result["quiet"] = [self.cfg.quiet_from, self.cfg.quiet_until, self.cfg.quiet()]
             result["wins"] = [
                 {k: e[k] for k in ("at", "level", "seconds", "skip", "initials")}
                 for e in reversed(self.history[-12:])]
@@ -868,6 +970,15 @@ class AdminHandler(Handler):
         if not self.allowed():
             return
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/announce":
+            try:
+                event = self.body().get("event")
+                if event not in Announcer.EVENTS or not self.server.game.cfg.trigger(event):
+                    raise PlayerError("That announcement isn't set up.")
+                self.server.game.announcer.fire(event)
+                return self.send(200, {"ok": True})
+            except (PlayerError, OSError, ValueError, LookupError) as err:
+                return self.send(400, {"error": str(err)})
         if path == "/api/kick":
             try:
                 client = str(self.body().get("id", ""))
@@ -886,20 +997,14 @@ class AdminHandler(Handler):
 
 def publish_code(game):
     """Keep sensor.wifi_gauntlet_code fresh so any dashboard can show it."""
-    token = os.environ.get("SUPERVISOR_TOKEN")
-    if not token:
-        return
     failing = False
     while True:
-        body = json.dumps({"state": game.code(), "attributes": {
-            "friendly_name": "WiFi Gauntlet code", "icon": "mdi:wifi-lock"}}).encode()
-        request = urllib.request.Request(
-            "http://supervisor/core/api/states/sensor.wifi_gauntlet_code", data=body, method="POST",
-            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
         try:
-            urllib.request.urlopen(request, timeout=10).close()
+            home_assistant("POST", "/states/sensor.wifi_gauntlet_code", {
+                "state": game.code(), "attributes": {
+                    "friendly_name": "WiFi Gauntlet code", "icon": "mdi:wifi-lock"}})
             failing = False
-        except OSError as err:
+        except (OSError, ValueError) as err:
             if not failing:
                 log(f"Could not update the code sensor: {err}")
             failing = True

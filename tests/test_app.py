@@ -216,6 +216,71 @@ class StayingAllowed(Base):
         self.assertEqual(self.play("dialup")["away"], 0); self.assertEqual(self.game.passes, {})
 
 
+class Speaker(Base):
+    options = {"announce_lockout_id": "https://nvr/proxy/protect/integration/v1/alarm-manager/webhook/lock-1/",
+               "announce_mistake_id": "oops-1", "quiet_from": "00:00", "quiet_until": "00:00", "skip_phrase": "gran is allowed"}
+
+    def setUp(self):
+        super().setUp()
+        self.calls, self.entries = [], [{"entry_id": "old", "state": "not_loaded"}, {"entry_id": "nvr", "state": "loaded"}]
+        self.real, app.home_assistant = app.home_assistant, self.core
+
+    def tearDown(self): app.home_assistant = self.real; super().tearDown()
+
+    def core(self, method, path, body=None):
+        if method == "GET": return self.entries
+        self.calls.append((path.rsplit("/", 1)[-1], body["config_entry_id"], body["trigger_id"])); return []
+
+    def fail_run(self, token):
+        self.post("/api/start", {"token": token, "level": "dialup"})
+        self.game.runs[token].plan = ["house"]; self.game.runs[token].index = 0; self.game._deal(self.game.runs[token])
+        for _ in range(3): self.move(token, "<b>Steve</b>")
+        time.sleep(.2)
+
+    def test_failures_are_logged_and_announced(self):
+        self.fail_run(self.join()["token"])
+        self.assertEqual(self.calls, [("trigger_alarm_webhook", "nvr", "oops-1"), ("trigger_alarm_webhook", "nvr", "lock-1")])
+        failures = json.loads(urllib.request.urlopen(self.admin + "/api/status").read())["failures"]
+        self.assertEqual(([f["locked"] for f in failures], failures[0]["guess"], failures[0]["name"]),
+                         ([True, False, False], "<b>Steve</b>", "Phone 1"))
+        self.assertEqual(len(app.Game(self.cfg, app.UniFi(self.cfg)).failures), 3)
+
+    def test_quiet_hours_and_unset_events(self):
+        self.play("dialup"); time.sleep(.1); self.assertEqual(self.calls, [])
+        self.cfg.quiet = lambda: True
+        self.fail_run(self.join(2)["token"]); self.assertEqual((self.calls, len(self.game.failures)), ([], 3))
+
+    def test_skip_guess_is_not_kept(self):
+        self.post("/api/skip", {"token": self.join()["token"], "phrase": "gran is alowed"})
+        self.assertEqual((self.game.failures[0]["kind"], self.game.failures[0]["guess"]), ("skip", ""))
+
+    def test_broken_speaker_never_breaks_the_game(self):
+        self.entries = []; token = self.join()["token"]; self.fail_run(token)
+        self.assertGreater(self.game.locked_for(self.game.runs[token]), 0)
+        code, reply = self.post("/api/announce", {"event": "lockout"}, self.admin)
+        self.assertEqual(code, 400); self.assertIn("Protect", reply["error"])
+
+    def test_test_button(self):
+        self.assertEqual(self.post("/api/announce", {"event": "lockout"}, self.admin)[0], 200)
+        self.assertEqual(self.post("/api/announce", {"event": "win"}, self.admin)[0], 400)
+        self.assertEqual(self.post("/api/announce", {"event": "lockout"})[0], 400)  # not on the guest side
+        self.assertEqual(len(self.calls), 1)
+
+    def test_practice_is_silent(self):
+        token = self.post("/demo/hello", {}, self.admin)[1]["token"]
+        self.post("/demo/start", {"token": token, "level": "dialup"}, self.admin)
+        for _ in range(3): self.move(token, "no", "/demo/", self.admin)
+        time.sleep(.1); self.assertEqual((self.calls, self.game.failures), ([], []))
+
+
+class QuietHours(unittest.TestCase):
+    def test_clock(self):
+        at = lambda h, m=0: time.mktime((2026, 12, 27, h, m, 0, 0, 0, -1))
+        for start, end, loud, quiet in (("22:00", "08:00", (8, 21), (22, 0, 7)), ("13:00", "15:00", (12, 15), (13, 14)), ("09:00", "09:00", (0, 9, 23), ())):
+            cfg = app.Config({"quiet_from": start, "quiet_until": end})
+            self.assertFalse(any(cfg.quiet(at(h)) for h in loud)); self.assertTrue(all(cfg.quiet(at(h)) for h in quiet))
+
+
 class NoGate(Base):
     options = {"house_questions": []}
     def test_stays_shut(self):

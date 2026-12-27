@@ -1,5 +1,5 @@
 name: "WiFi Gauntlet"
-version: "0.2.0"
+version: "0.3.0"
 slug: "wifi_gauntlet"
 description: "A UniFi captive portal that makes guests win their internet access"
 url: "https://github.com/hacwa/ha-wifi-gauntlet/tree/main/wifi_gauntlet"
@@ -41,6 +41,11 @@ options:
   lockout_seconds: 60
   replay_on_reconnect: true
   away_minutes: 10
+  announce_mistake_id: ""
+  announce_lockout_id: ""
+  announce_win_id: ""
+  quiet_from: "22:00"
+  quiet_until: "08:00"
 
 schema:
   portal_title: "str(1,40)"
@@ -62,3 +67,8 @@ schema:
   skip_phrase: "str(8,100)?"
   replay_on_reconnect: bool
   away_minutes: "int(1,1440)"
+  announce_mistake_id: "str?"
+  announce_lockout_id: "str?"
+  announce_win_id: "str?"
+  quiet_from: "match(^([01][0-9]|2[0-3]):[0-5][0-9]$)"
+  quiet_until: "match(^([01][0-9]|2[0-3]):[0-5][0-9]$)"
